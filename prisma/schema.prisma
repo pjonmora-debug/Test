@@ -1,0 +1,218 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model School {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+
+  users      User[]
+  students   Student[]
+  catalogs   Catalog[]
+  imports    Import[]
+  cases      Case[]
+  reportRuns ReportRun[]
+
+  @@map("schools")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  schoolId  String   @map("school_id")
+  fullName  String   @map("full_name")
+  email     String   @unique
+  role      String
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  school     School     @relation(fields: [schoolId], references: [id])
+  cases      Case[]     @relation("caseResponsible")
+  actions    Action[]   @relation("actionCreator")
+  imports    Import[]
+  reportRuns ReportRun[]
+
+  @@map("users")
+}
+
+model Student {
+  id               String   @id @default(uuid())
+  schoolId         String   @map("school_id")
+  internalCode     String?  @map("internal_code")
+  runIdentifier    String?  @map("run_identifier")
+  firstName        String   @map("first_name")
+  lastName         String   @map("last_name")
+  courseCode       String   @map("course_code")
+  cycle            String?
+  enrollmentStatus String   @default("active") @map("enrollment_status")
+  createdAt        DateTime @default(now()) @map("created_at")
+  updatedAt        DateTime @updatedAt @map("updated_at")
+
+  school School @relation(fields: [schoolId], references: [id])
+  cases  Case[]
+
+  @@index([courseCode])
+  @@map("students")
+}
+
+model Catalog {
+  id          String   @id @default(uuid())
+  schoolId    String   @map("school_id")
+  catalogType String   @map("catalog_type")
+  code        String
+  label       String
+  description String?
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+
+  school School @relation(fields: [schoolId], references: [id])
+
+  @@unique([schoolId, catalogType, code])
+  @@map("catalogs")
+}
+
+model Import {
+  id         String   @id @default(uuid())
+  schoolId   String   @map("school_id")
+  createdBy  String   @map("created_by")
+  sourceType String   @map("source_type")
+  sourceName String   @map("source_name")
+  totalRows  Int      @default(0) @map("total_rows")
+  validRows  Int      @default(0) @map("valid_rows")
+  errorRows  Int      @default(0) @map("error_rows")
+  status     String   @default("uploaded")
+  createdAt  DateTime @default(now()) @map("created_at")
+
+  school        School      @relation(fields: [schoolId], references: [id])
+  createdByUser User        @relation(fields: [createdBy], references: [id])
+  rows          ImportRow[]
+
+  @@map("imports")
+}
+
+model ImportRow {
+  id                String    @id @default(uuid())
+  importId          String    @map("import_id")
+  sheetName         String?   @map("sheet_name")
+  rowNumber         Int       @map("row_number")
+  rawPayload        String    @map("raw_payload")
+  normalizedPayload String?   @map("normalized_payload")
+  status            String    @default("pending")
+  validationErrors  String?   @map("validation_errors")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  reviewedAt        DateTime? @map("reviewed_at")
+  reviewedBy        String?   @map("reviewed_by")
+  manualOverride    Boolean   @default(false) @map("manual_override")
+  reviewNotes       String?   @map("review_notes")
+
+  import Import @relation(fields: [importId], references: [id])
+  case   Case?
+
+  @@map("import_rows")
+}
+
+model Case {
+  id                String    @id @default(uuid())
+  schoolId          String    @map("school_id")
+  studentId         String    @map("student_id")
+  importRowId       String?   @unique @map("import_row_id")
+  openedAt          DateTime  @map("opened_at")
+  intakeChannel     String?   @map("intake_channel")
+  originalReason    String    @map("original_reason")
+  normalizedReason  String?   @map("normalized_reason")
+  priorityLevel     String?   @map("priority_level")
+  responsibleUserId String?   @map("responsible_user_id")
+  caseStatus        String    @default("active") @map("case_status")
+  nextMilestone     DateTime? @map("next_milestone")
+  closedAt          DateTime? @map("closed_at")
+  narrativeSnapshot String?   @map("narrative_snapshot")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  school     School       @relation(fields: [schoolId], references: [id])
+  student    Student      @relation(fields: [studentId], references: [id])
+  importRow  ImportRow?   @relation(fields: [importRowId], references: [id])
+  responsible User?       @relation("caseResponsible", fields: [responsibleUserId], references: [id])
+  actions    Action[]
+  protocols  Protocol[]
+  followups  Followup[]
+
+  @@index([studentId])
+  @@index([caseStatus])
+  @@index([normalizedReason])
+  @@map("cases")
+}
+
+model Action {
+  id           String   @id @default(uuid())
+  caseId       String   @map("case_id")
+  actionDate   DateTime @map("action_date")
+  actionType   String   @map("action_type")
+  actionSummary String  @map("action_summary")
+  actorRole    String?  @map("actor_role")
+  outcome      String?
+  evidenceUrl  String?  @map("evidence_url")
+  createdBy    String?  @map("created_by")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  case    Case  @relation(fields: [caseId], references: [id])
+  creator User? @relation("actionCreator", fields: [createdBy], references: [id])
+
+  @@index([caseId])
+  @@map("actions")
+}
+
+model Protocol {
+  id             String    @id @default(uuid())
+  caseId         String    @map("case_id")
+  protocolType   String    @map("protocol_type")
+  triggerReason  String    @map("trigger_reason")
+  activatedAt    DateTime  @map("activated_at")
+  protocolStatus String    @default("active") @map("protocol_status")
+  closedAt       DateTime? @map("closed_at")
+  createdAt      DateTime  @default(now()) @map("created_at")
+
+  case Case @relation(fields: [caseId], references: [id])
+
+  @@index([caseId])
+  @@map("protocols")
+}
+
+model Followup {
+  id               String    @id @default(uuid())
+  caseId           String    @map("case_id")
+  commitmentText   String    @map("commitment_text")
+  dueDate          DateTime? @map("due_date")
+  completionStatus String    @default("pending") @map("completion_status")
+  completedAt      DateTime? @map("completed_at")
+  alertLevel       String?   @map("alert_level")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  case Case @relation(fields: [caseId], references: [id])
+
+  @@index([caseId])
+  @@map("followups")
+}
+
+model ReportRun {
+  id           String    @id @default(uuid())
+  schoolId     String    @map("school_id")
+  generatedBy  String?   @map("generated_by")
+  reportType   String    @map("report_type")
+  periodStart  DateTime  @map("period_start")
+  periodEnd    DateTime  @map("period_end")
+  filtersJson  String?   @map("filters_json")
+  outputDocxUrl String?  @map("output_docx_url")
+  outputPdfUrl String?   @map("output_pdf_url")
+  createdAt    DateTime  @default(now()) @map("created_at")
+
+  school    School @relation(fields: [schoolId], references: [id])
+  generator User?  @relation(fields: [generatedBy], references: [id])
+
+  @@map("report_runs")
+}
